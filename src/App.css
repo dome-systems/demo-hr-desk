@@ -1,0 +1,69 @@
+.desk {
+  max-width: 720px;
+  margin: 2rem auto;
+  padding: 0 1rem;
+  font-family: system-ui, sans-serif;
+  color: #1a1a1a;
+}
+
+.desk h1 {
+  margin: 0 0 0.5rem;
+  font-size: 1.75rem;
+}
+
+.desk p {
+  margin: 0 0 1.25rem;
+  color: #555;
+}
+
+.actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.actions button {
+  padding: 0.55rem 0.9rem;
+  border: 1px solid #ccc;
+  border-radius: 6px;
+  background: #f7f7f7;
+  cursor: pointer;
+  font: inherit;
+}
+
+.actions button:hover:not(:disabled) {
+  background: #eee;
+}
+
+.actions button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.results {
+  list-style: none;
+  padding: 0;
+  margin: 1.5rem 0 0;
+}
+
+.results li {
+  border: 1px solid #ddd;
+  border-radius: 8px;
+  padding: 0.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.results em {
+  color: #555;
+  font-style: normal;
+  margin-left: 0.35rem;
+}
+
+.results pre {
+  overflow: auto;
+  font-size: 0.8125rem;
+  margin: 0.75rem 0 0;
+  background: #fafafa;
+  padding: 0.75rem;
+  border-radius: 6px;
+}
