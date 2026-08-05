@@ -5,7 +5,7 @@ Reference HR desk for the Dome Get Started tutorials. A Vite + React app with tw
 - **Chat** (default) — agent loop against the `employee-summary` pool; model may call MCP tools through Dome
 - **Tools** — three direct governed tool actions (allow / redact / deny)
 
-When `DOME_ACTAS_SECRET` is set, an **Act as** persona picker (Eva / Alice / Carol) appears. Point `.env` at **`delegated-hr`** (delegated identity + required act-as). Earlier chapters use standing **`hr-assistant`** with no act-as header. The **proxy** signs `X-Dome-Act-As` on every gateway call. The browser never sees the agent token or the signing secret, and must never call the Virtual Gateway directly.
+When `DOME_ACTAS_SECRET` is set, an **Act as** persona picker (Eva / Alice / Carol) appears. Point `.env` at **`delegated-hr`** (delegated identity + required act-as). Earlier tutorials use standing **`hr-assistant`** with no act-as header. The **proxy** signs `X-Dome-Act-As` on every gateway call. The browser never sees the agent token or the signing secret, and must never call the Virtual Gateway directly.
 
 A Hono proxy keeps the agent token (and act-as secret) off the browser.
 
