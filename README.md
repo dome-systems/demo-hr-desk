@@ -14,14 +14,14 @@ Later tutorials build on this repo. `main` carries everything; check out a ref t
 | Ref | Tutorial |
 | --- | --- |
 | `tutorial/build-a-governed-app` (tag) | **Chat** agent loop + **Tools** allow / redact / deny |
-| `tutorial/act-as-each-user` (branch) | `delegated-hr` + Act as Eva / Alice / Carol |
+| `tutorial/govern-per-end-user` (branch) | `delegated-hr` + Act as Eva / Alice / Carol |
 
 ## Prerequisites
 
 - Node.js 18+
 - A sandbox from [Govern your first agent](https://docs.domesystems.ai/tutorials/get-started/govern-your-first-agent) (`sandbox-get-started`), with `hr-assistant`, `demo-hr`, and the Default Virtual Gateway still in place
 - For chat: the `employee-summary` pool and `llm:invoke` rule from [Call a model through a pool](https://docs.domesystems.ai/tutorials/get-started/call-a-model-through-a-pool)
-- For act-as: the `delegated-hr` agent, rules, and `DOME_ACTAS_SECRET` from [Govern per end user](https://docs.domesystems.ai/tutorials/get-started/act-as-each-user)
+- For act-as: the `delegated-hr` agent, rules, and `DOME_ACTAS_SECRET` from [Govern per end user](https://docs.domesystems.ai/tutorials/get-started/govern-per-end-user)
 
 ## Setup
 
