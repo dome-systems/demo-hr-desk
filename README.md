@@ -9,20 +9,19 @@ When `DOME_ACTAS_SECRET` is set, an **Act as** persona picker (Eva / Alice / Car
 
 A Hono proxy keeps the agent token (and act-as secret) off the browser.
 
-Later tutorials build on this repo. Check out a tag to land on a known chapter:
+Later tutorials build on this repo. `main` carries everything; check out a ref to land on a known tutorial:
 
-| Tag | Tutorial |
+| Ref | Tutorial |
 | --- | --- |
-| `tutorial/call-a-model-through-a-pool` | Pool + curl (docs); desk Chat needs this pool |
-| `tutorial/build-a-governed-app` | **Chat** agent loop + **Tools** allow / redact / deny |
-| `tutorial/act-as-each-user` | `delegated-hr` + Act as Eva / Alice / Carol |
+| `tutorial/build-a-governed-app` (tag) | **Chat** agent loop + **Tools** allow / redact / deny |
+| `tutorial/act-as-each-user` (branch) | `delegated-hr` + Act as Eva / Alice / Carol |
 
 ## Prerequisites
 
 - Node.js 18+
 - A sandbox from [Govern your first agent](https://docs.domesystems.ai/tutorials/get-started/govern-your-first-agent) (`sandbox-get-started`), with `hr-assistant`, `demo-hr`, and the Default Virtual Gateway still in place
 - For chat: the `employee-summary` pool and `llm:invoke` rule from [Call a model through a pool](https://docs.domesystems.ai/tutorials/get-started/call-a-model-through-a-pool)
-- For act-as: the `delegated-hr` agent, rules, and `DOME_ACTAS_SECRET` from [Act as each user](https://docs.domesystems.ai/tutorials/get-started/act-as-each-user)
+- For act-as: the `delegated-hr` agent, rules, and `DOME_ACTAS_SECRET` from [Govern per end user](https://docs.domesystems.ai/tutorials/get-started/act-as-each-user)
 
 ## Setup
 
