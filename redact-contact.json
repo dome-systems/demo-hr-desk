@@ -1,0 +1,18 @@
+{
+  "json": {
+    "components": [
+      {
+        "fieldActions": [
+          {
+            "matcher": { "path": "**.email" },
+            "action": "FILTER_ACTION_REDACT"
+          },
+          {
+            "matcher": { "path": "**.phone" },
+            "action": "FILTER_ACTION_REDACT"
+          }
+        ]
+      }
+    ]
+  }
+}

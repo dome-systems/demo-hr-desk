@@ -1,0 +1,118 @@
+.sheet-root {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+}
+
+.sheet-overlay {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  background: rgba(28, 25, 23, 0.38);
+  cursor: pointer;
+  animation: sheet-fade-in 160ms ease;
+}
+
+.sheet-content {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: min(28rem, 100vw);
+  display: flex;
+  flex-direction: column;
+  background: #fbf8f2;
+  border: 0;
+  box-shadow: -12px 0 40px rgba(40, 30, 15, 0.12);
+  outline: none;
+  animation: sheet-slide-in 180ms ease;
+}
+
+.sheet-content-right {
+  right: 0;
+  border-left: 1px solid #d5cbbd;
+}
+
+.sheet-content-left {
+  left: 0;
+  border-right: 1px solid #d5cbbd;
+  animation-name: sheet-slide-in-left;
+}
+
+.sheet-header {
+  position: relative;
+  display: grid;
+  gap: 0.35rem;
+  padding: 1.15rem 1.25rem 1rem;
+  border-bottom: 1px solid #e4dccd;
+  background: #fff;
+}
+
+.sheet-title {
+  margin: 0;
+  padding-right: 2rem;
+  font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  font-size: 1.2rem;
+  font-weight: 600;
+}
+
+.sheet-description {
+  margin: 0;
+  color: #6b6257;
+  font-family: system-ui, sans-serif;
+  font-size: 0.88rem;
+  line-height: 1.4;
+}
+
+.sheet-close {
+  position: absolute;
+  top: 0.85rem;
+  right: 0.85rem;
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid #d5cbbd;
+  border-radius: 6px;
+  background: #fff;
+  color: #4f463c;
+  font-size: 1.25rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.sheet-close:hover {
+  background: #f3eee6;
+}
+
+.sheet-body {
+  flex: 1;
+  overflow: auto;
+  padding: 1rem 1.25rem 1.5rem;
+}
+
+@keyframes sheet-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes sheet-slide-in {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@keyframes sheet-slide-in-left {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
