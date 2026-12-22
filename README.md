@@ -1,5 +1,11 @@
 # demo-hr-desk
 
+> **This app has moved.** The canonical version is now
+> [examples/demo-hr-desk](https://github.com/dome-systems/examples/tree/main/demo-hr-desk),
+> in the [Dome examples repo](https://github.com/dome-systems/examples), alongside the
+> MCP servers it uses. Changes are made there, not here. This repo stays available so
+> that existing clones and links keep working.
+
 Reference HR desk for the Dome Get Started tutorials. A Vite + React app with two tabs:
 
 - **Chat** (default) — agent loop against the `employee-summary` pool; model may call MCP tools through Dome
