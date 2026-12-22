@@ -23,7 +23,7 @@ export function redactBearer(token: string) {
 }
 
 export function redactActAs(header: string) {
-  if (header.length <= 16) return "<signed act-as>";
+  if (header.length <= 16) return "<ID token>";
   return `${header.slice(0, 12)}…(${header.length} chars)`;
 }
 

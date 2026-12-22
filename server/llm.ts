@@ -1,8 +1,4 @@
 import {
-  type ActAsIdentity,
-  actAsHeaderValue,
-} from "./actas.js";
-import {
   type CallTrace,
   missingConfigTrace,
   redactActAs,
@@ -23,7 +19,7 @@ export async function chatCompletion(options: {
   messages?: ChatMessage[];
   pool?: string;
   tools?: unknown[];
-  actAs?: ActAsIdentity | null;
+  actAs?: string | null;
 }): Promise<CallTrace> {
   const base = process.env.DOME_GATEWAY_URL;
   const token = process.env.DOME_TOKEN;
@@ -59,11 +55,8 @@ export async function chatCompletion(options: {
   };
 
   if (options.actAs) {
-    const signed = actAsHeaderValue(options.actAs);
-    if (signed) {
-      headers["X-Dome-Act-As"] = signed;
-      displayHeaders["X-Dome-Act-As"] = redactActAs(signed);
-    }
+    headers["X-Dome-Act-As"] = options.actAs;
+    displayHeaders["X-Dome-Act-As"] = redactActAs(options.actAs);
   }
 
   const request = {

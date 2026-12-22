@@ -1,65 +1,52 @@
 import "dotenv/config";
 import { serve } from "@hono/node-server";
-import { Hono } from "hono";
-import { cors } from "hono/cors";
-import {
-  actAsEnabled,
-  PERSONAS,
-  resolvePersona,
-  type PersonaId,
-} from "./actas.js";
+import { Hono, type Context } from "hono";
+import { finishSignIn, PEOPLE, readSession, signInEnabled, signOut, startSignIn } from "./actas.js";
 import { runAgent } from "./agent.js";
 import { callTool } from "./dome.js";
 
 const app = new Hono();
 
-app.use("/api/*", cors());
-
 app.get("/api/health", (c) => c.json({ ok: true }));
 
-app.get("/api/config", (c) =>
-  c.json({
-    actAsEnabled: actAsEnabled(),
-    personas: Object.values(PERSONAS).map((p) => ({
-      id: p.id,
-      label: p.label,
-      detail: p.detail,
-      groups: p.groups,
-    })),
+app.get("/api/config", async (c) => {
+  const session = await readSession(c);
+  return c.json({
+    signInEnabled: signInEnabled(),
+    people: PEOPLE,
+    me: session && { sub: session.sub, name: session.name, groups: session.groups },
     pool: process.env.DOME_POOL || "employee-summary",
-  }),
-);
+  });
+});
 
-function resolveActAs(persona: unknown) {
-  if (!actAsEnabled()) {
-    return { ok: true as const, identity: null };
-  }
-  const identity = resolvePersona(persona);
-  if (!identity) {
-    return {
-      ok: false as const,
-      error: 'persona is required when DOME_ACTAS_SECRET is set ("eva" | "alice" | "carol")',
-    };
-  }
-  return { ok: true as const, identity };
+app.get("/api/auth/sign-in", startSignIn);
+app.get("/api/auth/callback", finishSignIn);
+app.get("/api/auth/sign-out", signOut);
+
+/** The caller's token comes from their sign-in cookie, never from the request body. */
+async function resolveActAs(c: Context) {
+  if (!signInEnabled()) return { ok: true as const, token: null };
+  const session = await readSession(c);
+  return session
+    ? { ok: true as const, token: session.token }
+    : { ok: false as const, error: "Sign in first. Your session may have expired." };
 }
 
 app.post("/api/tool", async (c) => {
   const body = await c.req.json<{
     name?: string;
     arguments?: Record<string, unknown>;
-    persona?: PersonaId | string;
   }>();
   if (typeof body.name !== "string" || !body.name) {
     return c.json({ status: "error", message: "name is required" }, 400);
   }
 
-  const actAs = resolveActAs(body.persona);
+  const actAs = await resolveActAs(c);
   if (!actAs.ok) {
-    return c.json({ status: "error", message: actAs.error }, 400);
+    return c.json({ status: "error", message: actAs.error }, 401);
   }
 
-  const trace = await callTool(body.name, body.arguments ?? {}, actAs.identity);
+  const trace = await callTool(body.name, body.arguments ?? {}, actAs.token);
   return c.json(trace);
 });
 
@@ -68,10 +55,9 @@ app.post("/api/chat", async (c) => {
     prompt?: string;
     messages?: { role: string; content: string }[];
     pool?: string;
-    persona?: PersonaId | string;
   }>();
 
-  const actAs = resolveActAs(body.persona);
+  const actAs = await resolveActAs(c);
   if (!actAs.ok) {
     return c.json(
       {
@@ -79,7 +65,7 @@ app.post("/api/chat", async (c) => {
         steps: [],
         outcome: { status: "error", message: actAs.error },
       },
-      400,
+      401,
     );
   }
 
@@ -109,7 +95,7 @@ app.post("/api/chat", async (c) => {
     const result = await runAgent({
       messages,
       pool: body.pool,
-      actAs: actAs.identity,
+      actAs: actAs.token,
     });
     return c.json(result);
   } catch (err) {
