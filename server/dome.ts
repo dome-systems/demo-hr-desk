@@ -1,8 +1,4 @@
 import {
-  type ActAsIdentity,
-  actAsHeaderValue,
-} from "./actas.js";
-import {
   type CallTrace,
   missingConfigTrace,
   redactActAs,
@@ -12,7 +8,7 @@ import {
 export async function callTool(
   name: string,
   args: Record<string, unknown> = {},
-  actAs?: ActAsIdentity | null,
+  actAs?: string | null,
 ): Promise<CallTrace> {
   const base = process.env.DOME_GATEWAY_URL;
   const token = process.env.DOME_TOKEN;
@@ -41,12 +37,10 @@ export async function callTool(
     "Content-Type": "application/json",
   };
 
+  // The person's own ID token. Dome checks its signature with the provider.
   if (actAs) {
-    const signed = actAsHeaderValue(actAs);
-    if (signed) {
-      headers["X-Dome-Act-As"] = signed;
-      displayHeaders["X-Dome-Act-As"] = redactActAs(signed);
-    }
+    headers["X-Dome-Act-As"] = actAs;
+    displayHeaders["X-Dome-Act-As"] = redactActAs(actAs);
   }
 
   const request = {

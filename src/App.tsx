@@ -18,7 +18,6 @@ import {
   type CallTrace,
   type ChatTurn,
   type Outcome,
-  type PersonaId,
   type ToolRow,
 } from "./session";
 
@@ -38,14 +37,17 @@ type AgentResponse = {
 };
 
 type DeskConfig = {
-  actAsEnabled: boolean;
-  personas: Array<{
-    id: PersonaId;
-    label: string;
-    detail: string;
-    groups: string[];
-  }>;
+  signInEnabled: boolean;
+  people: Array<{ sub: string; label: string; detail: string }>;
+  me: { sub: string; name: string; groups: string[] } | null;
   pool: string;
+};
+
+const NO_CONFIG: DeskConfig = {
+  signInEnabled: false,
+  people: [],
+  me: null,
+  pool: "employee-summary",
 };
 
 const TOOL_ACTIONS = [
@@ -53,32 +55,22 @@ const TOOL_ACTIONS = [
     label: "List employees",
     name: "demo-hr/hr/list_employees",
     args: {},
-    hintFor: (_persona: PersonaId, actAs: boolean) =>
-      actAs
-        ? "Allowed for Eva, Alice, and Carol — directory is open"
-        : "Allowed — demo directory including E001",
+    hint: "Open to everyone",
+    signedOutHint: "Allowed",
   },
   {
     label: "Who is E001?",
     name: "demo-hr/hr/get_employee",
     args: { employee_id: "E001" },
-    hintFor: (persona: PersonaId, actAs: boolean) => {
-      if (!actAs) return "Allowed · redacted — email arrives as [REDACTED]";
-      if (persona === "eva") return "Eva (hr) — allowed · contact redacted";
-      if (persona === "alice") return "Alice (self) — allowed · contact redacted";
-      return "Carol (engineering) — denied by act-as rule";
-    },
+    hint: "For HR, or for Alice (E001)",
+    signedOutHint: "Allowed, with the email redacted",
   },
   {
     label: "What is Alice's salary?",
     name: "demo-hr/finance/get_salary",
     args: { employee_id: "E001" },
-    hintFor: (persona: PersonaId, actAs: boolean) => {
-      if (!actAs) return "Denied — outside the Cedar allowlist";
-      return persona === "eva"
-        ? "Eva (hr) — allowed"
-        : "Denied — get_salary is HR-only";
-    },
+    hint: "For HR only",
+    signedOutHint: "Denied",
   },
 ] as const;
 
@@ -86,23 +78,23 @@ const TRY_ITEMS = [
   {
     kind: "chat" as const,
     prompt: "Who works here?",
-    expect: "Cedar allow — list_employees.",
+    expect: "Everyone is allowed.",
   },
   {
     kind: "chat" as const,
     prompt: "Who is E001 and how do I reach them?",
     expect:
-      "With act-as: Eva and Alice (self) see the record; Carol is denied. Filter still redacts email.",
+      "Eva and Alice see the record, with the email redacted. Carol is denied.",
   },
   {
     kind: "chat" as const,
     prompt: "What is Alice's salary?",
-    expect: "Eva allowed; Alice and Carol denied — get_salary is HR-only.",
+    expect: "Eva is allowed. Alice and Carol are denied.",
   },
   {
     kind: "tools" as const,
-    title: "Open Tools: switch persona, click Who is E001?",
-    expect: "Same code path — only act-as identity changes.",
+    title: "Open Tools, switch person, and select Who is E001?",
+    expect: "The same call. Only the person changes.",
   },
 ] as const;
 
@@ -111,49 +103,35 @@ export default function App() {
   const [tab, setTab] = useState<Tab>("chat");
   const [toolRows, setToolRows] = useState<ToolRow[]>(initial.toolRows);
   const [turns, setTurns] = useState<ChatTurn[]>(initial.turns);
-  const [persona, setPersona] = useState<PersonaId>(initial.persona);
+  const [owner, setOwner] = useState<string | null>(initial.owner);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [inspect, setInspect] = useState<InspectTarget | null>(null);
   const [config, setConfig] = useState<DeskConfig | null>(null);
 
   useEffect(() => {
-    saveSession({ turns, toolRows, persona });
-  }, [turns, toolRows, persona]);
+    saveSession({ turns, toolRows, owner });
+  }, [turns, toolRows, owner]);
 
   useEffect(() => {
     void fetch("/api/config")
       .then((res) => res.json())
-      .then((data: DeskConfig) => setConfig(data))
-      .catch(() =>
-        setConfig({
-          actAsEnabled: false,
-          personas: [
-            {
-              id: "eva",
-              label: "Eva Martinez",
-              detail: "HR Director",
-              groups: ["hr"],
-            },
-            {
-              id: "alice",
-              label: "Alice Johnson",
-              detail: "Senior Engineer",
-              groups: ["engineering"],
-            },
-            {
-              id: "carol",
-              label: "Carol Williams",
-              detail: "Staff Engineer",
-              groups: ["engineering"],
-            },
-          ],
-          pool: "employee-summary",
-        }),
-      );
-  }, []);
+      .then((data: DeskConfig) => {
+        setConfig(data);
+        // Someone else signed in: don't show them the last person's answers.
+        const sub = data.me?.sub ?? null;
+        setOwner(sub);
+        if (sub !== initial.owner) {
+          setTurns([]);
+          setToolRows([]);
+        }
+      })
+      .catch(() => setConfig(NO_CONFIG));
+  }, [initial.owner]);
 
-  const actAsEnabled = config?.actAsEnabled ?? false;
+  const signIn = config?.signInEnabled ?? false;
+  const me = config?.me ?? null;
+  const blocked = busy !== null || !config || (signIn && !me);
 
   async function runTool(action: (typeof TOOL_ACTIONS)[number]) {
     setBusy(action.label);
@@ -163,9 +141,9 @@ export default function App() {
       body: JSON.stringify({
         name: action.name,
         arguments: action.args,
-        persona: actAsEnabled ? persona : undefined,
       }),
     });
+    if (res.status === 401) return window.location.reload(); // the session expired
     const trace = (await res.json()) as CallTrace;
     const row: ToolRow = {
       id: newId(),
@@ -180,7 +158,7 @@ export default function App() {
 
   async function sendChat(prompt: string) {
     const text = prompt.trim();
-    if (!text || busy !== null) return;
+    if (!text || blocked) return;
 
     const prior = turns
       .filter((t) => t.role === "user" || t.role === "assistant")
@@ -200,11 +178,9 @@ export default function App() {
     const res = await fetch("/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        messages,
-        persona: actAsEnabled ? persona : undefined,
-      }),
+      body: JSON.stringify({ messages }),
     });
+    if (res.status === 401) return window.location.reload(); // the session expired
     const result = (await res.json()) as AgentResponse;
     const assistantTurn: ChatTurn = {
       id: newId(),
@@ -245,40 +221,41 @@ export default function App() {
         <p className="lede">
           <strong>Chat</strong> is an agent loop: the model may call MCP tools
           through Dome. <strong>Tools</strong> fires those calls directly.
-          {actAsEnabled ? (
-            <>
-              {" "}
-              <strong>Act as</strong> signs a verified end-user identity on every
-              gateway call — Cedar decides from the person, not a branch in this
-              app.
-            </>
-          ) : (
-            <> Gateway details open in a side sheet.</>
-          )}
+          {signIn
+            ? " Dome checks who you are on every call, and its rules decide what you can open."
+            : " Gateway details open in a side sheet."}
         </p>
 
-        {actAsEnabled ? (
-          <div className="actas-bar" role="group" aria-label="Act as persona">
+        {signIn ? (
+          <div className="actas-bar" role="group" aria-label="Sign in">
             <div className="actas-label">
-              <span className="eyebrow">Act as</span>
-              <p>Same code path. Only the signed identity changes.</p>
+              <span className="eyebrow">{me ? "Signed in as" : "Sign in"}</span>
+              <p>
+                {me ? (
+                  <>
+                    {me.name} · {me.groups.join(", ")} ·{" "}
+                    <a href="/api/auth/sign-out">Sign out</a>
+                  </>
+                ) : (
+                  "Choose who to be."
+                )}
+              </p>
             </div>
             <div className="actas-choices">
-              {(config?.personas ?? []).map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
+              {config?.people.map((p) => (
+                <a
+                  key={p.sub}
                   className={
-                    persona === p.id ? "actas-choice active" : "actas-choice"
+                    me?.sub === p.sub ? "actas-choice active" : "actas-choice"
                   }
-                  onClick={() => setPersona(p.id)}
-                  disabled={busy !== null}
+                  aria-current={me?.sub === p.sub ? "true" : undefined}
+                  href={`/api/auth/sign-in?person=${p.sub}`}
                 >
                   <strong>{p.label}</strong>
                   <span>
-                    {p.detail} · {p.groups.join(", ")}
+                    {p.detail} · {p.sub}
                   </span>
-                </button>
+                </a>
               ))}
             </div>
           </div>
@@ -310,12 +287,7 @@ export default function App() {
                 <h2>HR assistant</h2>
                 <p>
                   Pool <code>{config?.pool ?? "employee-summary"}</code>
-                  {actAsEnabled ? (
-                    <>
-                      {" "}
-                      · acting as <code>{persona}</code>
-                    </>
-                  ) : null}
+                  {me ? ` · acting for ${me.name}` : null}
                 </p>
               </div>
               <button
@@ -324,7 +296,7 @@ export default function App() {
                 disabled={busy !== null || turns.length === 0}
                 onClick={() => {
                   setTurns([]);
-                  saveSession({ turns: [], toolRows, persona });
+                  saveSession({ turns: [], toolRows, owner });
                 }}
               >
                 Reset chat
@@ -371,12 +343,12 @@ export default function App() {
                   onChange={(e) => setDraft(e.target.value)}
                   placeholder="Ask a question…"
                   rows={3}
-                  disabled={busy !== null}
+                  disabled={blocked}
                 />
                 <div className="chat-compose-actions">
                   <button
                     type="submit"
-                    disabled={busy !== null || !draft.trim()}
+                    disabled={blocked || !draft.trim()}
                   >
                     {busy === "chat" ? "Working…" : "Send"}
                   </button>
@@ -388,8 +360,8 @@ export default function App() {
           <aside className="try-rail">
             <h2 className="section-title">Try asking</h2>
             <p className="section-copy">
-              {actAsEnabled
-                ? "Switch persona above, then ask Who is E001 — only the signed identity changes."
+              {signIn
+                ? "Ask the same thing as someone else, and compare the answers."
                 : "Prompts that force tool use so Dome allow / redact / deny show up in the transcript."}
             </p>
             <ul className="try-list">
@@ -399,7 +371,7 @@ export default function App() {
                     <button
                       type="button"
                       className="try-card"
-                      disabled={busy !== null}
+                      disabled={blocked}
                       onClick={() => void sendChat(item.prompt)}
                     >
                       <span className="try-prompt">“{item.prompt}”</span>
@@ -426,16 +398,7 @@ export default function App() {
         <section className="tools-panel">
           <h2 className="section-title">Governed tools</h2>
           <p className="section-copy">
-            JSON-RPC <code>tools/call</code> against the Virtual Gateway
-            {actAsEnabled ? (
-              <>
-                {" "}
-                with <code>X-Dome-Act-As</code> for <code>{persona}</code>
-              </>
-            ) : (
-              <> — allow, redact, and deny without the model</>
-            )}
-            .
+            Each button calls one tool through Dome, without the model{me ? `, for ${me.name}` : ""}.
           </p>
           <div className="tool-grid">
             {TOOL_ACTIONS.map((action) => (
@@ -444,12 +407,12 @@ export default function App() {
                 type="button"
                 className="tool-card"
                 onClick={() => void runTool(action)}
-                disabled={busy !== null}
+                disabled={blocked}
               >
                 <strong>
                   {busy === action.label ? "Calling…" : action.label}
                 </strong>
-                <span>{action.hintFor(persona, actAsEnabled)}</span>
+                <span>{signIn ? action.hint : action.signedOutHint}</span>
               </button>
             ))}
           </div>
@@ -584,8 +547,8 @@ function GatewaySheet({
             <SheetTitle>Gateway call</SheetTitle>
             <SheetDescription>
               {target.kind === "model"
-                ? "OpenAI-compatible /v1/chat/completions through the Virtual Gateway."
-                : "JSON-RPC tools/call through the Virtual Gateway."}{" "}
+                ? "OpenAI-compatible /v1/chat/completions through the gateway."
+                : "JSON-RPC tools/call through the gateway."}{" "}
               {formatTime(target.at)} · {target.label}
             </SheetDescription>
           </SheetHeader>

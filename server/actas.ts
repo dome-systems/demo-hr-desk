@@ -1,100 +1,113 @@
-import { createHmac } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
+import type { Context } from "hono";
+import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import { createRemoteJWKSet, jwtVerify } from "jose";
 
-export type ActAsIdentity = {
-  sub: string;
-  email: string;
-  groups: string[];
-  roles?: string[];
-  claims?: Record<string, string>;
-};
+/**
+ * Sign-in with OpenID Connect: authorization code with PKCE. The ID token it
+ * returns goes to Dome as X-Dome-Act-As, and Dome verifies it with the same
+ * provider. CLIENT_ID must match --actas-oidc-expected-audience.
+ */
+const CLIENT_ID = process.env.OIDC_CLIENT_ID?.trim() || "hr-desk";
+const SESSION = "hr_desk_session";
+const PENDING = "hr_desk_signin";
 
-/** Demo employees from demo-hr. `sub` is the employee id for self-lookup rules. */
-export const PERSONAS = {
-  eva: {
-    id: "eva" as const,
-    label: "Eva Martinez",
-    detail: "HR Director",
-    sub: "E005",
-    email: "eva@example.com",
-    groups: ["hr"],
-  },
-  alice: {
-    id: "alice" as const,
-    label: "Alice Johnson",
-    detail: "Senior Engineer",
-    sub: "E001",
-    email: "alice@example.com",
-    groups: ["engineering"],
-  },
-  carol: {
-    id: "carol" as const,
-    label: "Carol Williams",
-    detail: "Staff Engineer",
-    sub: "E003",
-    email: "carol@example.com",
-    groups: ["engineering"],
-  },
-} as const;
+const issuer = () => (process.env.OIDC_ISSUER ?? "").trim().replace(/\/$/, "");
+const appUrl = () => (process.env.APP_URL?.trim() || "http://localhost:5173").replace(/\/$/, "");
+const redirectUri = () => `${appUrl()}/api/auth/callback`;
+const cookie = () => ({ httpOnly: true, sameSite: "Lax" as const, secure: appUrl().startsWith("https:"), path: "/" });
 
-export type PersonaId = keyof typeof PERSONAS;
+/** Labels for the sign-in buttons. They decide nothing: the token does. */
+export const PEOPLE = [
+  { sub: "E005", label: "Eva Martinez", detail: "HR Director" },
+  { sub: "E001", label: "Alice Johnson", detail: "Senior Engineer" },
+  { sub: "E003", label: "Carol Williams", detail: "Staff Engineer" },
+];
 
-export function resolvePersona(id: unknown): ActAsIdentity | null {
-  if (id !== "eva" && id !== "alice" && id !== "carol") return null;
-  const p = PERSONAS[id];
-  return { sub: p.sub, email: p.email, groups: [...p.groups] };
-}
+export type Session = { sub: string; name: string; groups: string[]; token: string };
 
-export function actAsEnabled(): boolean {
-  return Boolean(process.env.DOME_ACTAS_SECRET?.trim());
-}
+export const signInEnabled = () => Boolean(issuer());
 
-/** Sign an HMAC act-as envelope for `X-Dome-Act-As` (matches Python SDK / Go gateway). */
-export function signHMACActAs(
-  secret: string,
-  identity: ActAsIdentity,
-  ts = Math.floor(Date.now() / 1000),
-): string {
-  if (!identity.sub && !identity.email) {
-    throw new Error("act-as identity requires sub or email");
+type Provider = { authorization_endpoint: string; token_endpoint: string; keys: ReturnType<typeof createRemoteJWKSet> };
+let provider: Provider | undefined;
+
+async function discover(): Promise<Provider> {
+  if (!provider) {
+    const res = await fetch(`${issuer()}/.well-known/openid-configuration`);
+    if (!res.ok) throw new Error(`OIDC_ISSUER did not answer (${res.status})`);
+    const doc = (await res.json()) as { authorization_endpoint: string; token_endpoint: string; jwks_uri: string };
+    provider = { ...doc, keys: createRemoteJWKSet(new URL(doc.jwks_uri)) };
   }
-
-  const payload: Record<string, unknown> = { _ts: ts };
-  if (identity.sub) payload.sub = identity.sub;
-  if (identity.email) payload.email = identity.email;
-  if (identity.roles?.length) payload.roles = identity.roles;
-  if (identity.groups?.length) payload.groups = identity.groups;
-  if (identity.claims && Object.keys(identity.claims).length) {
-    payload.claims = identity.claims;
-  }
-
-  const canonical = `${canonicalJson(payload)}|${ts}`;
-  const digest = createHmac("sha256", secret).update(canonical).digest();
-  payload._signature = digest.toString("base64url");
-
-  return Buffer.from(canonicalJson(payload)).toString("base64");
+  return provider;
 }
 
-export function actAsHeaderValue(identity: ActAsIdentity): string | undefined {
-  const secret = process.env.DOME_ACTAS_SECRET?.trim();
-  if (!secret) return undefined;
-  return signHMACActAs(secret, identity);
+async function verify(token: string) {
+  const { keys } = await discover();
+  return (await jwtVerify(token, keys, { issuer: issuer(), audience: CLIENT_ID })).payload;
 }
 
-function canonicalJson(value: unknown): string {
-  return JSON.stringify(sortKeys(value));
+/** Who is signed in, and the token that proves it. */
+export async function readSession(c: Context): Promise<Session | null> {
+  const token = getCookie(c, SESSION);
+  if (!token || !signInEnabled()) return null;
+  const claims = await verify(token).catch(() => null);
+  if (!claims?.sub) return null;
+  return {
+    sub: claims.sub,
+    name: String(claims.name ?? claims.sub),
+    groups: Array.isArray(claims.groups) ? claims.groups.map(String) : [],
+    token,
+  };
 }
 
-function sortKeys(value: unknown): unknown {
-  if (Array.isArray(value)) {
-    return value.map(sortKeys);
+export async function startSignIn(c: Context) {
+  if (!signInEnabled()) return c.text("Set OIDC_ISSUER in .env, then restart the app.", 503);
+  const { authorization_endpoint } = await discover();
+  const random = () => randomBytes(32).toString("base64url");
+  const pending = { verifier: random(), state: random(), nonce: random() };
+  const to = new URL(authorization_endpoint);
+  to.search = new URLSearchParams({
+    client_id: CLIENT_ID,
+    redirect_uri: redirectUri(),
+    response_type: "code",
+    scope: "openid profile email",
+    state: pending.state,
+    nonce: pending.nonce,
+    code_challenge_method: "S256",
+    code_challenge: createHash("sha256").update(pending.verifier).digest("base64url"),
+  }).toString();
+  // Only the demo provider understands this. A real one shows its own sign-in page.
+  const person = c.req.query("person");
+  if (person) to.searchParams.set("person", person);
+  setCookie(c, PENDING, JSON.stringify(pending), { ...cookie(), maxAge: 300 });
+  return c.redirect(to.href);
+}
+
+export async function finishSignIn(c: Context) {
+  const pending = JSON.parse(getCookie(c, PENDING) ?? "{}") as { verifier?: string; state?: string; nonce?: string };
+  deleteCookie(c, PENDING, { path: "/" });
+  if (!pending.state || !pending.verifier || c.req.query("state") !== pending.state) {
+    return c.text("This sign-in expired. Go back and try again.", 400);
   }
-  if (value && typeof value === "object") {
-    const obj = value as Record<string, unknown>;
-    const out: Record<string, unknown> = {};
-    for (const key of Object.keys(obj).sort()) {
-      out[key] = sortKeys(obj[key]);
-    }
-    return out;
-  }
-  return value;
+  const { token_endpoint } = await discover();
+  const res = await fetch(token_endpoint, {
+    method: "POST",
+    body: new URLSearchParams({
+      grant_type: "authorization_code",
+      code: c.req.query("code") ?? "",
+      client_id: CLIENT_ID,
+      redirect_uri: redirectUri(),
+      code_verifier: pending.verifier,
+    }),
+  });
+  const { id_token } = (await res.json().catch(() => ({}))) as { id_token?: string };
+  const claims = id_token ? await verify(id_token).catch(() => null) : null;
+  if (!id_token || !claims?.exp || claims.nonce !== pending.nonce) return c.text("Sign-in failed.", 400);
+  setCookie(c, SESSION, id_token, { ...cookie(), expires: new Date(claims.exp * 1000) });
+  return c.redirect(appUrl());
+}
+
+export function signOut(c: Context) {
+  deleteCookie(c, SESSION, { path: "/" });
+  return c.redirect(appUrl());
 }

@@ -1,4 +1,4 @@
-const STORAGE_KEY = "hr-desk.session.v4";
+const STORAGE_KEY = "hr-desk.session.v5";
 
 export type Outcome =
   | { status: "allowed"; data: unknown }
@@ -45,12 +45,11 @@ export type ChatTurn = {
   steps?: AgentStep[];
 };
 
-export type PersonaId = "eva" | "alice" | "carol";
-
 export type SessionState = {
   turns: ChatTurn[];
   toolRows: ToolRow[];
-  persona: PersonaId;
+  /** Who this chat belongs to, so one person never sees another's. */
+  owner: string | null;
 };
 
 export function newId(): string {
@@ -60,23 +59,18 @@ export function newId(): string {
   return `id-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
-function parsePersona(value: unknown): PersonaId {
-  if (value === "alice" || value === "carol") return value;
-  return "eva";
-}
-
 export function loadSession(): SessionState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return { turns: [], toolRows: [], persona: "eva" };
+    if (!raw) return { turns: [], toolRows: [], owner: null };
     const parsed = JSON.parse(raw) as Partial<SessionState>;
     return {
       turns: Array.isArray(parsed.turns) ? parsed.turns : [],
       toolRows: Array.isArray(parsed.toolRows) ? parsed.toolRows : [],
-      persona: parsePersona(parsed.persona),
+      owner: typeof parsed.owner === "string" ? parsed.owner : null,
     };
   } catch {
-    return { turns: [], toolRows: [], persona: "eva" };
+    return { turns: [], toolRows: [], owner: null };
   }
 }
 

@@ -1,4 +1,3 @@
-import type { ActAsIdentity } from "./actas.js";
 import { callTool } from "./dome.js";
 import { chatCompletion, type ChatMessage } from "./llm.js";
 import type { CallTrace } from "./types.js";
@@ -122,7 +121,7 @@ type WireMessage =
 export async function runAgent(options: {
   messages: ChatMessage[];
   pool?: string;
-  actAs?: ActAsIdentity | null;
+  actAs?: string | null;
 }): Promise<AgentResult> {
   const steps: AgentStep[] = [];
   const messages: WireMessage[] = [

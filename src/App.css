@@ -70,6 +70,8 @@ code {
 }
 
 .actas-choice {
+  text-decoration: none;
+  color: inherit;
   display: grid;
   gap: 0.15rem;
   text-align: left;

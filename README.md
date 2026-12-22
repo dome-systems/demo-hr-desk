@@ -5,23 +5,24 @@ Reference HR desk for the Dome Get Started tutorials. A Vite + React app with tw
 - **Chat** (default) — agent loop against the `employee-summary` pool; model may call MCP tools through Dome
 - **Tools** — three direct governed tool actions (allow / redact / deny)
 
-When `DOME_ACTAS_SECRET` is set, an **Act as** persona picker (Eva / Alice / Carol) appears. Point `.env` at **`delegated-hr`** (delegated identity + required act-as). Earlier tutorials use standing **`hr-assistant`** with no act-as header. The **proxy** signs `X-Dome-Act-As` on every gateway call. The browser never sees the agent token or the signing secret, and must never call the Virtual Gateway directly.
+When `OIDC_ISSUER` is set, the app asks people to sign in. Point `.env` at **`delegated-hr`**, which requires a signed-in person on every call. The server forwards that person's ID token as `X-Dome-Act-As`, and Dome checks it with the same provider. Earlier tutorials use **`hr-assistant`**, with nobody signed in.
 
-A Hono proxy keeps the agent token (and act-as secret) off the browser.
+A Hono server keeps the agent token off the browser.
 
 Later tutorials build on this repo. `main` carries everything; check out a ref to land on a known tutorial:
 
 | Ref | Tutorial |
 | --- | --- |
 | `tutorial/build-a-governed-app` (tag) | **Chat** agent loop + **Tools** allow / redact / deny |
-| `tutorial/govern-per-end-user` (branch) | `delegated-hr` + Act as Eva / Alice / Carol |
+| `main` | `delegated-hr`, with sign-in for Eva, Alice, and Carol |
+| `tutorial/govern-per-end-user` (branch) | The older version, which signs people in with a shared secret (HMAC) |
 
 ## Prerequisites
 
 - Node.js 18+
-- A sandbox from [Govern your first agent](https://docs.domesystems.ai/tutorials/get-started/govern-your-first-agent) (`sandbox-get-started`), with `hr-assistant`, `demo-hr`, and the Default Virtual Gateway still in place
+- A sandbox from [Govern your first agent](https://docs.domesystems.ai/tutorials/get-started/govern-your-first-agent) (`sandbox-get-started`), with `hr-assistant`, `demo-hr`, and the Default gateway still in place
 - For chat: the `employee-summary` pool and `llm:invoke` rule from [Call a model through a pool](https://docs.domesystems.ai/tutorials/get-started/call-a-model-through-a-pool)
-- For act-as: the `delegated-hr` agent, rules, and `DOME_ACTAS_SECRET` from [Govern per end user](https://docs.domesystems.ai/tutorials/get-started/govern-per-end-user)
+- For sign-in: the `delegated-hr` agent and rules from [Govern per end user](https://docs.domesystems.ai/tutorials/get-started/govern-per-end-user)
 
 ## Setup
 
@@ -37,12 +38,12 @@ Fill `.env`:
 ```bash
 dome agents create-key hr-assistant --name service
 dome context current
-dome virtual-gateways list
+dome gateways list
 ```
 
-`DOME_GATEWAY_URL` must include `/vg/<id>` and must **not** include `/mcp` or `/v1`. The proxy appends those itself.
+`DOME_GATEWAY_URL` must include `/gateways/<id>` and must **not** include `/mcp` or `/v1`. The proxy appends those itself.
 
-For act-as, switch the token to `delegated-hr` and set `DOME_ACTAS_SECRET` to the HMAC secret from agent registration.
+For sign-in, switch the token to `delegated-hr` and set `OIDC_ISSUER=https://examples.domesystems.ai/oidc`. That is a demo provider with invented people and no passwords. To use your own, also set `OIDC_CLIENT_ID` and `APP_URL`.
 
 ## Run
 
@@ -71,18 +72,18 @@ Use **Try asking** or type freely. Click **View gateway call** to open the side 
 | Who is E001? | Allowed · redacted | Eva (HR) and Alice (self) allowed · redacted; Carol denied |
 | What is Alice's salary? | Denied | Eva allowed; Alice and Carol denied |
 
-### Act as
+### Sign in
 
-With `DOME_ACTAS_SECRET` set, pick **Eva Martinez** (`hr` · E005), **Alice Johnson** (self · E001), or **Carol Williams** (`engineering` · E003). Open **View gateway call** and confirm `X-Dome-Act-As` on the request. The app does not branch on persona — only the signed header changes. Cedar compares `act_as.sub` to `employee_id` for self-lookup, and requires the `hr` group for salary.
+Choose **Eva Martinez** (`hr`, E005), **Alice Johnson** (E001), or **Carol Williams** (E003). Open **View gateway call** to see `X-Dome-Act-As` on the request. The app has no rule about who may see what. Dome compares the person's ID with `employee_id`, and requires the `hr` group for salaries.
 
 ## Layout
 
 ```
-src/           Vite React UI (Chat + Tools + Act as)
+src/           Vite React UI (Chat + Tools + sign-in)
   components/  Sheet (shadcn-style side panel for gateway traces)
-  session.ts   localStorage persistence for chat + tools + persona
+  session.ts   localStorage persistence for chat + tools, for one person at a time
 server/        Hono proxy
-  actas.ts     HMAC act-as signing (X-Dome-Act-As)
+  actas.ts     Sign-in with OpenID Connect, and who is asking
   dome.ts      /api/tool  → gateway /mcp
   llm.ts       chat completions helper
   agent.ts     model ↔ tool loop
